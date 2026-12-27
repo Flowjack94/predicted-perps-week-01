@@ -61,6 +61,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -73,6 +74,13 @@ ASSETS = {
     "BTC-PERP.HYPERLIQUID": ("BTC", "BTC-USD"),
     "ETH-PERP.HYPERLIQUID": ("ETH", "ETH-USD"),
     "SOL-PERP.HYPERLIQUID": ("SOL", "SOL-USD"),
+}
+# Venue qty increments (GET /v1/instruments/<symbol>): an order whose qty
+# is not a whole multiple is refused 422 qty_increment.
+QTY_DECIMALS = {
+    "BTC-PERP.HYPERLIQUID": 5,   # step 0.00001
+    "ETH-PERP.HYPERLIQUID": 4,   # step 0.0001
+    "SOL-PERP.HYPERLIQUID": 2,   # step 0.01
 }
 RACE_START = datetime(2026, 12, 26, 23, 48, tzinfo=timezone.utc)
 RACE_END = datetime(2027, 1, 2, 23, 48, tzinfo=timezone.utc)
@@ -230,8 +238,12 @@ class Venue:
                 "User-Agent": USER_AGENT,
             },
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+            raise RuntimeError(f"{method} {path} HTTP {exc.code}: {detail}") from exc
 
     def account(self):
         return self._call("GET", "/v1/account")
@@ -261,7 +273,7 @@ class Venue:
             "side": side,
             "type": "market",
             "time_in_force": "gtc",
-            "qty": f"{qty:.8f}".rstrip("0").rstrip("."),
+            "qty": f"{round(qty, QTY_DECIMALS[symbol]):.{QTY_DECIMALS[symbol]}f}",
             "position_effect": effect,
         }
         result = self._call("POST", "/v1/orders", body)
