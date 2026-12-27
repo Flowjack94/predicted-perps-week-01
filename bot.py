@@ -238,7 +238,10 @@ class Venue:
 
     def positions(self):
         data = self._call("GET", "/v1/positions")
-        rows = data.get("positions", data) if isinstance(data, dict) else data
+        if isinstance(data, dict):
+            rows = data.get("items", data.get("positions", []))
+        else:
+            rows = data
         out = {}
         for row in rows or []:
             qty = float(row.get("qty", row.get("quantity", 0)) or 0)
@@ -287,12 +290,13 @@ def save_state(path, state):
 
 
 def equity_of(account):
-    for key in ("equity", "total_equity", "cash"):
-        if account.get(key) is not None:
-            return float(account[key])
+    # The crypto_perp domain equity is the number this race moves.
     for domain in account.get("domains", []):
         if domain.get("domain") == "crypto_perp":
             return float(domain.get("domain_equity", 100000))
+    for key in ("equity", "total_equity", "cash"):
+        if account.get(key) is not None:
+            return float(account[key])
     return 100000.0
 
 
